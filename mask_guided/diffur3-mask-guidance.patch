@@ -1,0 +1,264 @@
+diff --git a/inference.py b/inference.py
+index d0afe059c456dafc12a6bb807d1d19ee4a754c26..be2bebb50ff41050e6e0107097e47f1da315853b 100644
+--- a/inference.py
++++ b/inference.py
+@@ -1,4 +1,5 @@
+ import argparse
++import math
+ import random
+ from pathlib import Path
+ 
+@@ -101,6 +102,38 @@ def list_inputs(input_path: Path):
+     return sorted(paths, key=lambda path: path.name.lower())
+ 
+ 
++def match_reliability_masks(inputs, mask_source):
++    if mask_source is None:
++        return {}
++    source = Path(mask_source)
++    if source.is_file():
++        return dict.fromkeys(inputs, source)
++    if not source.is_dir():
++        raise FileNotFoundError(f"Reliability mask path does not exist: {source}")
++    by_stem = {mask.stem: mask for mask in list_inputs(source)}
++    matched = {}
++    for image in inputs:
++        if image.stem not in by_stem:
++            raise FileNotFoundError(f"No reliability mask for {image.name} in {source}")
++        matched[image] = by_stem[image.stem]
++    return matched
++
++
++def load_reliability_mask(path, width, height):
++    with Image.open(path) as source:
++        if source.size != (width, height):
++            raise ValueError(f"Mask {path} has size {source.size}, expected {(width, height)}.")
++        if source.mode not in ("1", "L", "F") and not source.mode.startswith("I;16"):
++            raise ValueError(f"Mask {path} must be a single-channel binary, 8-bit, 16-bit or float image.")
++        values = np.array(source)
++    mask = values.astype(np.float32)
++    if np.issubdtype(values.dtype, np.unsignedinteger):
++        mask /= np.iinfo(values.dtype).max
++    if not np.all((mask >= 0) & (mask <= 1)):
++        raise ValueError(f"Mask {path} contains invalid confidence values; float masks must be in [0, 1].")
++    return pad_to_multiples_of(torch.from_numpy(mask)[None, None], multiple=8)
++
++
+ def validate_args(args) -> torch.device:
+     input_path = Path(args.input)
+     if not input_path.exists():
+@@ -126,6 +159,11 @@ def validate_args(args) -> torch.device:
+             raise ValueError("--tile_stride must be a positive multiple of 8 and no larger than --tile_size.")
+     if args.steps <= 0:
+         raise ValueError("--steps must be positive.")
++    mask_strength = getattr(args, "mask_strength", 0.0)
++    if not math.isfinite(mask_strength):
++        raise ValueError("--mask_strength must be finite.")
++    if mask_strength != 0 and not getattr(args, "reliability_mask", None):
++        raise ValueError("A nonzero --mask_strength requires --reliability_mask.")
+ 
+     if args.device == "cuda" and not torch.cuda.is_available():
+         raise RuntimeError("CUDA was requested but is not available.")
+@@ -134,12 +172,16 @@ def validate_args(args) -> torch.device:
+     return torch.device(args.device)
+ 
+ 
+-def process_image(path, output_dir, stage1, pipeline, args, device, to_tensor) -> None:
++def process_image(path, output_dir, stage1, pipeline, args, device, to_tensor, mask_path=None) -> None:
+     with Image.open(path) as source:
+         image = to_tensor(source.convert("RGB")).unsqueeze(0).to(device)
+     _, _, height, width = image.shape
+     stage1_input = pad_to_multiples_of(image, multiple=8, mode="reflect")
+     image = pad_to_multiples_of(image, multiple=8)
++    mask_options = {}
++    if mask_path is not None:
++        mask_options["reliability_mask"] = load_reliability_mask(mask_path, width, height)
++        mask_options["mask_strength"] = args.mask_strength
+ 
+     if args.tile and (image.shape[-2] < args.tile_size or image.shape[-1] < args.tile_size):
+         raise ValueError(
+@@ -167,6 +209,7 @@ def process_image(path, output_dir, stage1, pipeline, args, device, to_tensor) -
+             tile_stride=args.tile_stride,
+             steps=args.steps,
+             fidelity_input=image,
++            **mask_options,
+         )
+         restored = restored[:, :, :height, :width]
+ 
+@@ -191,6 +234,10 @@ def parse_args():
+     parser.add_argument("--tile", action="store_true", help="Use tiled condition encoding, sampling, and decoding.")
+     parser.add_argument("--tile_size", type=int, default=640)
+     parser.add_argument("--tile_stride", type=int, default=320)
++    parser.add_argument("--reliability_mask", help="Grayscale mask shared by the inputs, or a folder of masks "
++                        "matched by input filename stem. White means the wet input is reliable.")
++    parser.add_argument("--mask_strength", type=float, default=0.0,
++                        help="Reliability bias strength; zero uses the pretrained gate.")
+     return parser.parse_args()
+ 
+ 
+@@ -203,12 +250,13 @@ def main() -> None:
+     inputs = list_inputs(Path(args.input))
+     if not inputs:
+         raise FileNotFoundError(f"No supported images found in: {args.input}")
++    masks = match_reliability_masks(inputs, args.reliability_mask)
+     output_dir.mkdir(parents=True, exist_ok=True)
+ 
+     stage1, pipeline = build_pipeline(args, device)
+     to_tensor = ToTensor()
+     for path in tqdm(inputs, desc="DiffUR3 inference"):
+-        process_image(path, output_dir, stage1, pipeline, args, device, to_tensor)
++        process_image(path, output_dir, stage1, pipeline, args, device, to_tensor, masks.get(path))
+ 
+     print(f"Restored images are saved in {output_dir.resolve()}")
+ 
+diff --git a/model/cldm.py b/model/cldm.py
+index b2f734b797a74f5aed5ee7e446b588dda113b1a4..04e7ddfc75a27fcf05fbd7050fb6e249731ba159 100644
+--- a/model/cldm.py
++++ b/model/cldm.py
+@@ -203,6 +203,7 @@ class ControlLDM(nn.Module):
+         control = self.controlnet(
+             x=x_noisy, hint=conditions,
+             timesteps=t, context=c_txt,
++            reliability_mask=cond.get("c_mask"), mask_strength=cond.get("mask_strength", 0.0),
+         )
+         control = [c * scale for c, scale in zip(control, self.control_scales)]
+ 
+diff --git a/model/controlnet.py b/model/controlnet.py
+index db5a1a8db1034f36d25dfad98781da42173ce48d..354527a2b8a12b25ce314ae72dcc353358fc6ee5 100644
+--- a/model/controlnet.py
++++ b/model/controlnet.py
+@@ -56,10 +56,15 @@ class Gate(nn.Module):
+             nn.Sigmoid(),
+         )
+ 
+-    def forward(self, f1, f2):
++    def forward(self, f1, f2, reliability_mask=None, mask_strength=0.0):
+         attn = self.mlp(torch.cat((f1, f2), dim=1))
+         if self.sparse:
+             attn = F.relu(attn - 0.1) * (1 / (1 - 0.1))
++        if reliability_mask is not None and mask_strength != 0:
++            # The learned gate weights Stage I. High input reliability lowers its weight.
++            bias = mask_strength * (1.0 - 2.0 * reliability_mask)
++            logits = torch.logit(attn.float(), eps=1e-6)
++            attn = torch.sigmoid(logits + bias).to(attn.dtype)
+         return f1 * (1 - attn), f2 * attn
+ 
+ 
+@@ -363,14 +368,14 @@ class ControlNet(nn.Module):
+     def make_zero_conv(self, channels):
+         return TimestepEmbedSequential(zero_module(conv_nd(self.dims, channels, channels, 1, padding=0)))
+ 
+-    def forward(self, x, hint, timesteps, context, **kwargs):
++    def forward(self, x, hint, timesteps, context, reliability_mask=None, mask_strength=0.0, **kwargs):
+         if not isinstance(hint, (list, tuple)) or len(hint) != 2:
+             raise ValueError("ControlNet requires [lq_latent, stage1_latent].")
+         t_emb = timestep_embedding(timesteps, self.model_channels, repeat_only=False)
+         emb = self.time_embed(t_emb)
+         hint_lq = self.align_1(hint[0], x)
+         hint_stage1 = self.align_2(hint[1], x)
+-        hint_lq, hint_stage1 = self.gate(hint_lq, hint_stage1)
++        hint_lq, hint_stage1 = self.gate(hint_lq, hint_stage1, reliability_mask, mask_strength)
+         x = torch.cat((x, hint_lq, hint_stage1), dim=1)
+         outs = []
+ 
+diff --git a/pipeline/pipeline.py b/pipeline/pipeline.py
+index 3e804f308f43933ee4082964cd2b24f46ea9da8e..6cc29210e2d52cd0e5b8597b336c4856b709e768 100644
+--- a/pipeline/pipeline.py
++++ b/pipeline/pipeline.py
+@@ -1,4 +1,7 @@
++import math
++
+ import torch
++import torch.nn.functional as F
+ 
+ from model.cldm import ControlLDM
+ from model.gaussian_diffusion import Diffusion
+@@ -32,8 +35,10 @@ class Pipeline:
+         pos_prompt: str = "",
+         cfg_scale: float = 4.0,
+         fidelity_input: torch.Tensor = None,
++        reliability_mask: torch.Tensor = None,
++        mask_strength: float = 0.0,
+     ) -> torch.Tensor:
+-        """Run dual-condition diffusion from the original LQ and Stage1 result."""
++        """Run dual-condition diffusion with an optional B×1×H×W input-reliability map."""
+         lq = lq.to(self.device)
+         batch_size, _, height, width = lq.shape
+         prompts = [pos_prompt] * batch_size
+@@ -45,6 +50,22 @@ class Pipeline:
+             )
+         stage1 = stage1.to(self.device)
+ 
++        latent_mask = None
++        if reliability_mask is not None and mask_strength != 0:
++            if not math.isfinite(mask_strength):
++                raise ValueError("mask_strength must be finite.")
++            if reliability_mask.shape != (batch_size, 1, height, width):
++                raise ValueError("reliability_mask must have shape B×1×H×W matching lq.")
++            if not torch.all((reliability_mask >= 0) & (reliability_mask <= 1)):
++                raise ValueError("reliability_mask must contain finite values in [0, 1].")
++            latent_mask = F.interpolate(
++                reliability_mask.to(device=self.device, dtype=torch.float32),
++                size=(height // 8, width // 8),
++                mode="bilinear",
++                align_corners=False,
++                antialias=True,
++            )
++
+         fidelity_conditions = None
+         if fidelity_input is not None:
+             if self.fidelity_encoder is None:
+@@ -78,6 +99,10 @@ class Pipeline:
+             skip_features = None
+             color_ref = None
+ 
++        if latent_mask is not None:
++            condition["c_mask"] = latent_mask
++            condition["mask_strength"] = mask_strength
++
+         sampler = SpacedSampler(self.diffusion.betas)
+         initial_noise = torch.randn(
+             (batch_size, 4, height // 8, width // 8),
+diff --git a/utils/sampler.py b/utils/sampler.py
+index ccc14fa4a31790ae5c41ac6eb7a57689f1fe3bf7..d108e56f6dd7bb783ed8f6d1e6d76f6a84fbc01a 100644
+--- a/utils/sampler.py
++++ b/utils/sampler.py
+@@ -14,6 +14,15 @@ from utils.common import sliding_windows, gaussian_weights
+ # from model.refinement import Refinement
+ from torchvision.utils import save_image
+ 
++
++def _tile_condition(condition, rows, columns):
++    tile = condition.copy()
++    tile["c_lq"] = condition["c_lq"][:, :, rows, columns]
++    tile["c_stage1"] = condition["c_stage1"][:, :, rows, columns]
++    if condition.get("c_mask") is not None:
++        tile["c_mask"] = condition["c_mask"][:, :, rows, columns]
++    return tile
++
+ # https://github.com/openai/guided-diffusion/blob/main/guided_diffusion/respace.py
+ def space_timesteps(num_timesteps, section_counts):
+     """
+@@ -251,19 +260,9 @@ class SpacedSampler(nn.Module):
+         for hi, hi_end, wi, wi_end in tiles:
+             tiles.set_description(f"Process tile ({hi} {hi_end}), ({wi} {wi_end})")
+             tile_x = x[:, :, hi:hi_end, wi:wi_end]
+-            tile_cond = {
+-                "c_lq": cond["c_lq"][:, :, hi:hi_end, wi:wi_end],
+-                "c_stage1": cond["c_stage1"][:, :, hi:hi_end, wi:wi_end],
+-                "c_txt": cond["c_txt"],
+-            }
+-            if uncond is not None:
+-                tile_uncond = {
+-                    "c_lq": uncond["c_lq"][:, :, hi:hi_end, wi:wi_end],
+-                    "c_stage1": uncond["c_stage1"][:, :, hi:hi_end, wi:wi_end],
+-                    "c_txt": uncond["c_txt"],
+-                }
+-            else:
+-                tile_uncond = None
++            rows, columns = slice(hi, hi_end), slice(wi, wi_end)
++            tile_cond = _tile_condition(cond, rows, columns)
++            tile_uncond = _tile_condition(uncond, rows, columns) if uncond is not None else None
+             tile_eps = self.predict_noise(model, tile_x, t, tile_cond, tile_uncond, cfg_scale)
+             # accumulate noise
+             eps[:, :, hi:hi_end, wi:wi_end] += tile_eps * weights
