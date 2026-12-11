@@ -8,11 +8,37 @@ Raindrops hide parts of a scene, and reflections superimpose another scene on th
 
 ## Method
 
-**Restoration and mask guidance.** DRSformer produces the first restoration, *A*. DiffUR³ conditions on the wet image and *A* to produce a second restoration, *D*. Hanyang’s experiment tests whether a reliability mask can guide the internal gate toward wet-image features in reliable regions. The fusion experiments use the original gate (λ = 0).
+**Restoration and mask guidance.** We use DiffUR³ and its paired RDRF benchmark (Liu et al., 2026). Its first stage, DRSformer (Chen et al., 2023), produces an initial restoration, *A*. The diffusion stage conditions on the wet image and *A* to produce a second restoration, *D*. Hanyang’s experiment tests whether a reliability mask can guide the internal gate toward wet-image features in reliable regions. The fusion experiments use the original gate (λ = 0).
 
-**Fusion and student training.** Sihan’s method splits the correction *D − A* into broad and fine changes. Fixed fusion adds the full broad change and half the fine change to *A*. Learned fusion predicts a weight for each band at each pixel, with an option to share a weight across bands. The one-pass student takes the wet image and *A*. We train it on clean references and test whether adding the fixed 10-step fusion result as a teacher improves its predictions.
+**Fusion and student training.** Sihan’s method splits the correction *D − A* into broad and fine changes. Fixed fusion adds the full broad change and half the fine change to *A*. Learned fusion predicts a weight for each band at each pixel, with an option to share a weight across bands. The one-pass student takes the wet image and *A*. We train it on clean references and test whether adding the fixed 10-step fusion result as a teacher improves its predictions. The drifting variants adapt the objective of Deng et al. (2026) to spatial features from a frozen VGG16 encoder.
 
 ## Results on RDRF
+
+### Reliability mask (Hanyang Wang)
+
+On validation photo **008-029**, the filtering mask assigns high reliability to much of the sky and lower reliability to the railing. Brighter pixels give the wet-image features more weight in the Stage II gate.
+
+![Hanyang’s mask on validation photo 008-029. The wet photo is on the left and the grayscale filtering reliability map is on the right.](docs/figures/reliability-map.png)
+
+**Validation favored the original gate (λ = 0).** On 24 held-out scenes, filtering at λ = 0.5 gave the lowest reliable-region error among the six guided settings. Even at that strength, Y-PSNR fell by **0.6423 dB** and the reliable-region error ratio reached **1.073**, a 7.3% increase over the original gate.
+
+| Gate setting | λ | Y-PSNR (dB) ↑ | LPIPS ↓ | Reliable-region error ratio ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| Original gate | 0 | **34.1226** | **0.05055** | **1.000** |
+| Filtering | 0.5 | 33.4803 | 0.05224 | 1.073 |
+| Filtering | 1 | 30.5148 | 0.08486 | 1.447 |
+| Filtering | 2 | 23.3918 | 0.24351 | 3.178 |
+| Cross-estimate | 0.5 | 33.3773 | 0.05249 | 1.080 |
+| Cross-estimate | 1 | 28.7859 | 0.10160 | 1.725 |
+| Cross-estimate | 2 | 22.9690 | 0.25453 | 3.353 |
+
+The ratio averages the relative color and edge errors in regions where the wet input is already close to the clean reference. The validation rule allowed at most a 0.05 dB loss in Y-PSNR and a 0.002 increase in LPIPS. All six guided settings exceeded the Y-PSNR limit. [Validation measurements](docs/results/gate-validation.csv)
+
+**Official test.** Across 277 photos, filtering at λ = 0.5 increased both color and edge error in reliable regions relative to the original gate. Both runs used diffusion seed 231. Photo **042-007** had the largest increase in whole-image edge error. The crops show the same tree canopy in the two restorations and the clean reference.
+
+![Official test photo 042-007. The original gate, filtering-guided gate, and clean reference show the same tree branches.](docs/figures/mask-guidance.png)
+
+### Fusion and one-pass students (Sihan Yao)
 
 Across **277 official test photos from 91 scenes**, fixed 10-step fusion improved Y-PSNR by 0.2408 dB over 50-step diffusion. Learning separate weights for the two bands gave the highest Y-PSNR in the table. The drifting student finished 0.7772 dB below its teacher. The full table includes the blend and residual ablations. [Official test results](docs/results/official-test.csv)
 
@@ -24,9 +50,7 @@ Across **277 official test photos from 91 scenes**, fixed 10-step fusion improve
 | Two learned maps, 50 steps | **29.6010** | 0.94197 | **0.07458** | 46.42% |
 | Teacher-trained drifting student | 28.8152 | 0.93535 | 0.09250 | 45.80% |
 
-For mask guidance, all six combinations of estimator and positive strength exceeded the allowed fidelity loss on the 24 validation scenes. This favored the original gate at λ = 0. We carried the best positive setting, a filtering mask at λ = 0.5, into the official test to examine its failure cases. [Mask validation results](docs/results/gate-validation.csv)
-
-The table uses image means for Y-PSNR, Y-SSIM and LPIPS, and scene means for SIFT coverage. [Evaluation protocol and timing](docs/results/README.md)
+The table uses image means for Y-PSNR, Y-SSIM and the LPIPS perceptual metric (Zhang et al., 2018), and scene means for SIFT coverage. [Evaluation protocol and timing](docs/results/README.md)
 
 ## Repository layout
 
@@ -89,10 +113,13 @@ python -m gate reproduce
 
 ![Stage I, fixed 10-step teacher, student and clean reference](docs/figures/fusion-student.png)
 
-**Mask guidance.** Official-test photo 042-007 had the largest increase in edge error with the selected mask. The validation example shows what the filtering mask looks like on a wet image. [Example filtering mask](docs/figures/reliability-map.png)
-
-![Original gate, mask-guided restoration and clean reference](docs/figures/mask-guidance.png)
-
 The gallery records the image IDs and how each example was selected. [Figure provenance](docs/figures/README.md)
 
-DiffUR³ supplies the pretrained backbone and RDRF supplies the paired photographs. [Code and data credits](ATTRIBUTION.md)
+## References
+
+1. Xingyu Liu, Zewei He, Yu Chen, Chunyu Zhu, Zixuan Chen, Xing Luo, and Zhe-Ming Lu. ECCV 2026. [Unified Removal of Raindrops and Reflections: A New Benchmark and A Novel Pipeline](https://arxiv.org/abs/2603.16446)
+2. Mingyang Deng, He Li, Tianhong Li, Yilun Du, and Kaiming He. NeurIPS 2026. [Generative Modeling via Drifting](https://arxiv.org/abs/2602.04770)
+3. Xiang Chen, Hao Li, Mingqiang Li, and Jinshan Pan. CVPR 2023. [Learning a Sparse Transformer Network for Effective Image Deraining](https://arxiv.org/abs/2303.11950)
+4. Richard Zhang, Phillip Isola, Alexei A. Efros, Eli Shechtman, and Oliver Wang. CVPR 2018. [The Unreasonable Effectiveness of Deep Features as a Perceptual Metric](https://arxiv.org/abs/1801.03924)
+
+[Code, data and contributor credits](ATTRIBUTION.md)
