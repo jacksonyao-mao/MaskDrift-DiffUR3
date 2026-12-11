@@ -34,7 +34,9 @@ The ratio averages the relative color and edge errors in regions where the wet i
 
 ### Fusion and one-pass students
 
-Across **277 official test photos from 91 scenes**, fixed 10-step fusion improved Y-PSNR by 0.2408 dB over 50-step diffusion. Learning separate weights for the two bands gave the highest Y-PSNR in the table. The drifting student finished 0.7772 dB below its teacher. The full table includes the blend and residual ablations. [Official test results](docs/results/official-test.csv)
+**Fixed 10-step fusion was 4.06× faster than 50-step DiffUR³** in our TITAN RTX timing run (19.64 vs. 79.82 seconds per photo). On **277 official test photos from 91 scenes**, it also improved Y-PSNR by **0.2408 dB**. With diffusion held at 10 steps, adding fusion raised Y-PSNR from 29.4161 to 29.5924 dB. Learning separate weights for the two bands gave the highest Y-PSNR in the table. [Official test results](docs/results/official-test.csv)
+
+**The one-pass student skipped diffusion and ran in 0.365 seconds per photo**, a **53.8× speedup** over its fixed 10-step teacher. That speed came with a quality cost. The teacher-trained drifting student finished **0.7772 dB below its teacher**, close to Stage I. In the separate one-step comparison, the student was **16.4× faster** than fixed one-step fusion (5.991 seconds per photo). The original runs measured timing and restoration quality separately. [Timing and evaluation protocol](docs/results/README.md)
 
 | Method | Y-PSNR (dB) ↑ | Y-SSIM ↑ | LPIPS ↓ | SIFT coverage ↑ |
 | --- | ---: | ---: | ---: | ---: |
@@ -44,7 +46,7 @@ Across **277 official test photos from 91 scenes**, fixed 10-step fusion improve
 | Two learned maps, 50 steps | **29.6010** | 0.94197 | **0.07458** | 46.42% |
 | Teacher-trained drifting student | 28.8152 | 0.93535 | 0.09250 | 45.80% |
 
-The table uses image means for Y-PSNR, Y-SSIM and the LPIPS perceptual metric (Zhang et al., 2018), and scene means for SIFT coverage. [Evaluation protocol and timing](docs/results/README.md)
+The table uses image means for Y-PSNR, Y-SSIM and the LPIPS perceptual metric (Zhang et al., 2018), and scene means for SIFT coverage.
 
 ## Repository layout
 

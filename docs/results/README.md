@@ -13,6 +13,6 @@ The release scorer was also compared with the historical implementation on a nat
 
 Rows marked `*` came from a separate one-step sampler study. Its Stage I LPIPS reference was 0.09465, compared with 0.09246 in the main run. The cause is unresolved. Compare LPIPS within the same scoring run. One-step sampling truncates the diffusion sampler and is a separate experiment from training a student.
 
-The slide reports 79.82 s per photo for DiffUR³-50, 19.64 s for fixed fusion-10 and 0.365 s for a student on a TITAN RTX. Timed outputs were not certified pixel-identical to the scored outputs. These historical figures describe the original setup.
+Slide 9 reports 79.82 s per photo for DiffUR³-50, 19.64 s for fixed fusion-10 and 0.365 s for a student on a TITAN RTX. The one-step follow-up reports 5.991 s per photo for fixed fusion-1 and compares this with the 0.365 s student timing. Timed outputs were not certified pixel-identical to the scored outputs. These historical figures describe the original setup.
 
 For the mask study, the fidelity decision favors λ = 0. Filtering at λ = 0.5 was separately evaluated on the official test as the least damaging positive candidate. Mask validation uses one view per held-out scene and the test uses diffusion seed 231. The fusion study validates on three views from each development scene and tests diffusion seeds 231, 232 and 233. Interpret comparisons within the stated protocol.
