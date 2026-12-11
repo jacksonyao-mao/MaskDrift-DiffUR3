@@ -1,12 +1,14 @@
 # Figure sources
 
-[Architecture (PDF)](architecture.pdf) is an editable [TikZ drawing](architecture.tex) with a [PNG preview](architecture.png). Its backbone follows slide 3 of Sihan Yao and Hanyang Wang's *Restoring images through wet glass* (CS302, December 7, 2026), based on Figure 4(a) of Liu et al., *DiffUR³*. The dotted training connection and fusion equations show how the two-band teacher fits into Sihan's experiments. The fixed blend uses a 49 × 49 Gaussian at σ = 8 pixels. Learned spatial weights lie between zero and one. The student takes only the wet photo and Stage I image at inference.
+`architecture.tex` is the TikZ source for the pipeline in the project README. Its frozen backbone follows slide 3 of Sihan Yao and Hanyang Wang's *Restoring images through wet glass* (CS302, December 7, 2026), based on Figure 4(a) of Liu et al., *DiffUR³*. The mask feeds the Stage II gate. The solid paths carry the restoration inputs, and the dashed paths show supervision of the one-pass student. Fusion experiments use the original gate at λ = 0. The learned branch shows the two-map variant.
+
+The wet, Stage I and clean thumbnails come from the bundled crop 057-001. The two grayscale insets show the broad and detail components of the 50-step diffusion correction on that crop. The broad component uses the fixed blend's 49 × 49 Gaussian with σ = 8 pixels. Subtracting it from the correction gives the detail component. Both insets display luminance on the same scale, with zero at gray level 128 and a gain of six for visibility.
 
 To rebuild the drawing from this directory with Tectonic and Poppler, run
 
 ```sh
 tectonic architecture.tex
-pdftoppm -r 180 -png -singlefile architecture.pdf architecture
+pdftoppm -r 220 -png -singlefile architecture.pdf architecture
 ```
 
 The three test-set strips preserve the 256 × 256 crops in their sources. The validation pair shows the full images reduced to fit. Labels and borders were added for readability.

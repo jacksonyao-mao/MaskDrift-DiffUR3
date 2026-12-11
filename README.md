@@ -2,88 +2,97 @@
 
 **Restoring images through wet glass** · COMPSCI 302 Computer Vision · Sihan Yao and Hanyang Wang
 
-Raindrops hide parts of a scene, and reflections superimpose another scene. Diffusion can recover broad appearance while moving a real edge. Our project asks where to trust diffusion, how to keep the useful detail from the initial restoration, and whether a one-pass student can learn the same correction.
+Raindrops hide parts of a scene, and reflections superimpose another scene on the same photograph. We study how much of a diffusion model’s correction to keep when it removes these distortions but also shifts an edge. We evaluate each restoration against a clean photograph of the same scene from the RDRF dataset.
+
+![Wet-glass restoration pipeline showing Stage I, the diffusion gate, fixed and learned two-band fusion, and the one-pass student](docs/figures/architecture.png)
+
+## Method
+
+**Restoration and mask guidance.** DRSformer produces the first restoration, *A*. DiffUR³ conditions on the wet image and *A* to produce a second restoration, *D*. Hanyang’s experiment tests whether a reliability mask can guide the internal gate toward wet-image features in reliable regions. The fusion experiments use the original gate (λ = 0).
+
+**Fusion and student training.** Sihan’s method splits the correction *D − A* into broad and fine changes. Fixed fusion adds the full broad change and half the fine change to *A*. Learned fusion predicts a weight for each band at each pixel, with an option to share a weight across bands. The one-pass student takes the wet image and *A*. We train it on clean references and test whether adding the fixed 10-step fusion result as a teacher improves its predictions.
+
+## Results on RDRF
+
+Across **277 official test photos from 91 scenes**, fixed 10-step fusion improved Y-PSNR by 0.2408 dB over 50-step diffusion. Learning separate weights for the two bands gave the highest Y-PSNR in the table. The drifting student finished 0.7772 dB below its teacher. The full table includes the blend and residual ablations. [Official test results](docs/results/official-test.csv)
+
+| Method | Y-PSNR (dB) ↑ | Y-SSIM ↑ | LPIPS ↓ | SIFT coverage ↑ |
+| --- | ---: | ---: | ---: | ---: |
+| Stage I | 28.8154 | 0.93536 | 0.09246 | 45.80% |
+| DiffUR³, 50 steps | 29.3516 | 0.93723 | 0.08070 | 40.72% |
+| Fixed two-band fusion, 10 steps | 29.5924 | 0.94090 | 0.07934 | 45.42% |
+| Two learned maps, 50 steps | **29.6010** | 0.94197 | **0.07458** | 46.42% |
+| Teacher-trained drifting student | 28.8152 | 0.93535 | 0.09250 | 45.80% |
+
+For mask guidance, all six combinations of estimator and positive strength exceeded the allowed fidelity loss on the 24 validation scenes. This favored the original gate at λ = 0. We carried the best positive setting, a filtering mask at λ = 0.5, into the official test to examine its failure cases. [Mask validation results](docs/results/gate-validation.csv)
+
+The table uses image means for Y-PSNR, Y-SSIM and LPIPS, and scene means for SIFT coverage. [Evaluation protocol and timing](docs/results/README.md)
+
+## Repository layout
+
+```text
+MaskDrift-DiffUR3/
+├── fusion/                Baseline inference, fixed blends, learned maps and students
+│   ├── blend.py           Fixed two-band fusion and scalar blending
+│   ├── models.py          Learned fusion maps and the one-pass student
+│   ├── train.py           Training and checkpoint selection
+│   └── reproduce.py       Run the fusion and student comparison
+├── gate/                  Stage II reliability-mask experiment
+│   ├── masks.py           Filtering and cross-estimate masks
+│   ├── diffur3.patch      Apply the reliability mask inside DiffUR³
+│   └── experiment.py      Calibrate masks, select the strength and score the test set
+├── examples/057-001/      Wet crop, Stage I and diffusion predictions, clean reference
+├── demo.py                Run fixed fusion on the example crop
+├── scripts/               Download experiment assets and check the mask decision
+├── tests/                 Automated checks for restoration, metrics and the demo
+├── docs/
+│   ├── figures/           Pipeline drawing and restoration comparisons
+│   └── results/           Official test and mask validation tables
+├── environment.yaml       Conda environment for GPU experiments
+└── SETUP.md               Installation, weights and RDRF data preparation
+```
 
 ## Try it on one photo
 
-With Python 3.10 or later, run these commands from the repository root. The demo needs no GPU, model download or dataset download.
+With Python 3.10 or later, run these commands from the repository root. The CPU demo computes fixed fusion from the two baseline predictions included with the example.
 
 ```sh
 python -m pip install numpy Pillow opencv-python-headless
 python demo.py
 ```
 
-Open `runs/demo/comparison.png` to see the wet photo, Stage I, diffusion, a newly computed fixed blend and the clean reference side by side. This small [RDRF example](examples/README.md) comes with cached baseline predictions. To restore raw photos or train models, follow [SETUP.md](SETUP.md).
-
-## How the system works
-
-![Architecture showing the DiffUR³ backbone, reliability mask inside its gate, two-band fusion and one-pass student](docs/figures/architecture.png)
-
-[Vector diagram](docs/figures/architecture.pdf) · [Editable LaTeX/TikZ source](docs/figures/architecture.tex)
-
-| Experiment | What changes |
-| --- | --- |
-| Baseline | The published DRSformer produces an initial image **A**. DiffUR³ conditions on the wet photo **X** and **A** to produce a second image **D**. We compare Stage I alone with different diffusion step counts. |
-| Reliability mask | Hanyang's experiment biases the internal Stage II gate using a reliability estimate. A strength of zero preserves the original gate. |
-| Fixed blending | Sihan's fixed two-band method separates **D − A** into broad and fine changes with a Gaussian filter. It adds the full broad change and half the fine change back to **A**. A half blend and a constant global weight provide simpler comparisons. |
-| Learned blending | A network predicts a weight at each pixel. One version shares a weight across both frequency bands. Another learns separate weights. The experiments also test adding a residual. |
-| Student training | A one-pass network takes **X** and **A**. It learns from either clean references or the fixed 10-step teacher using supervised, feature or drifting objectives. Once trained, the student runs without Stage II. |
+Open `runs/demo/comparison.png` to see the wet input, Stage I, 50-step diffusion, your fused output and the clean reference side by side. [Example crop details](examples/README.md)
 
 ## Reproduce the experiments
 
-The [setup guide](SETUP.md) covers the environment, the public dataset and checkpoints. The [fusion and student guide](fusion/README.md) gives individual commands for caching baselines, fitting models, predicting and scoring. To run the main fusion and student comparison after setup, run
+The full runs use an NVIDIA GPU, both RDRF splits and four model checkpoints. Follow the setup guide to create the environment and prepare the data. [Setup guide](SETUP.md)
+
+The fusion experiment fits on 1,536 photos from 192 scenes and selects checkpoints on 72 photos from 24 other scenes. Both partitions come from the upstream training split. The final scoring pass uses the official test split. To include the separate one-step sampler comparison, append `--include-one-step`. [Fusion and student commands](fusion/README.md)
 
 ```sh
 python -m fusion reproduce --data data --repo external/DiffUR3 --checkpoints weights --out runs/fusion
 ```
 
-The main experiment trains and tests on distinct partitions. Its saved split IDs cover 1,536 fitting photos from 192 scenes, 72 development-validation photos from 24 other scenes, and all 277 official test photos from 91 scenes. The two development partitions come from the upstream model's training split. Only the official test measures generalization beyond that split. The separate one-step sampler experiment is available via `--include-one-step`.
-
-For Hanyang's experiment, follow the [mask-guidance guide](gate/README.md). The original two estimators generate soft masks for a patched Stage II gate. Calibration and validation use the training release. The official paired comparison uses a matched 50-step baseline at seed 231. With no GPU, run `python scripts/check_gate_validation.py` to verify the selection decision directly from the recorded validation table.
-
-After the same data and weight setup, regenerate the mask experiment with
+The mask experiment calibrates both estimators, validates seven gate settings and compares the selected positive setting with the original gate on the official test at seed 231. To check the decision directly from the saved validation scores, run `python scripts/check_gate_validation.py`. [Mask experiment commands](gate/README.md)
 
 ```sh
 python -m gate reproduce
 ```
 
-## Repository layout
+## Visual comparisons
 
-| Location | Start here for |
-| --- | --- |
-| [SETUP.md](SETUP.md) and [environment.yaml](environment.yaml) | GPU environment, model weights, paired images and split preparation |
-| [demo.py](demo.py) and [examples/](examples/) | One runnable photo comparison |
-| [fusion/](fusion/) | Baselines, fixed blends, learned maps, student training and evaluation |
-| [gate/](gate/) | The original Stage II patch, filtering and cross-estimate masks, matched baseline and validation/test experiment |
-| [scripts/](scripts/) and [tests/](tests/) | Asset preparation, the gate decision check and automated tests |
-| [docs/](docs/) | Architecture source, annotated examples and reference results |
+**Learned fusion.** Photo 091-005 is the median case by change in Sobel error for two learned maps with a residual, compared with DiffUR³-50.
 
-## What we found
+![Matched crops comparing learned fusion, the diffusion baseline and the clean reference](docs/figures/learned-fusion.png)
 
-On the official test, **fixed 10-step fusion** improved Y-PSNR by 0.2408 dB over the 50-step diffusion baseline. Learned two-map fusion gave the highest Y-PSNR among the rows shown. The teacher-trained drifting student finished 0.7772 dB behind its teacher and very close to Stage I. In the separate mask experiment every positive strength failed the validation fidelity rule, so the original gate remained the preferred setting.
-
-| Historical method | Y-PSNR ↑ | Y-SSIM ↑ | LPIPS ↓ | SIFT coverage ↑ |
-| --- | ---: | ---: | ---: | ---: |
-| Stage I | 28.8154 | 0.93536 | 0.09246 | 45.80% |
-| DiffUR³, 50 steps | 29.3516 | 0.93723 | 0.08070 | 40.72% |
-| Fixed two-band, 10 steps | 29.5924 | 0.94090 | 0.07934 | 45.42% |
-| Two learned maps, 50 steps | 29.6010 | 0.94197 | 0.07458 | 46.42% |
-| Teacher-trained drifting student | 28.8152 | 0.93535 | 0.09250 | 45.80% |
-
-[Full official test table](docs/results/official-test.csv) · [Mask validation table](docs/results/gate-validation.csv) · [Averaging rules, timing and limitations](docs/results/README.md)
-
-### What the changes look like
-
-**Learned fusion.** Scene 091-005 is the median case for the archived two-map-plus-residual comparison with DiffUR³-50.
-
-![Aligned crops from wet input through learned fusion and reference](docs/figures/learned-fusion.png)
-
-**Student limitation.** On 015-001 the teacher preserves detail the one-pass student misses.
+**One-pass student.** On photo 015-001, the fixed 10-step teacher preserves detail the student misses.
 
 ![Stage I, fixed 10-step teacher, student and clean reference](docs/figures/fusion-student.png)
 
-**Mask guidance.** [See the wet photo and filtering mask for 008-029](docs/figures/reliability-map.png). On official-test scene 042-007, shown below, the guided output had the largest increase in edge error. Read this failure example alongside the validation averages.
+**Mask guidance.** Official-test photo 042-007 had the largest increase in edge error with the selected mask. The validation example shows what the filtering mask looks like on a wet image. [Example filtering mask](docs/figures/reliability-map.png)
 
-![Original gate compared with the guided output and clean reference](docs/figures/mask-guidance.png)
+![Original gate, mask-guided restoration and clean reference](docs/figures/mask-guidance.png)
 
-[Figure provenance and selection](docs/figures/README.md) · [Upstream code and data](ATTRIBUTION.md)
+The gallery records the image IDs and how each example was selected. [Figure provenance](docs/figures/README.md)
+
+DiffUR³ supplies the pretrained backbone and RDRF supplies the paired photographs. [Code and data credits](ATTRIBUTION.md)
