@@ -8,7 +8,7 @@ Raindrops hide parts of a scene, and reflections superimpose another scene on th
 
 ## Method
 
-**Restoration and mask guidance.** We use DiffUR³ and its paired RDRF benchmark (Liu et al., 2026). Its first stage, DRSformer (Chen et al., 2023), produces an initial restoration, *A*. The diffusion stage conditions on the wet image and *A* to produce a second restoration, *D*. We test whether a reliability mask can guide the internal gate toward wet-image features in reliable regions. The fusion experiments use the original gate (λ = 0).
+**Restoration and mask guidance.** We use DiffUR³ and its paired RDRF benchmark (Liu et al., 2026). Its first stage, DRSformer (Chen et al., 2023), produces an initial restoration, *A*. The diffusion stage conditions on the wet image and *A* to produce a second restoration, *D*. We run the unmodified DiffUR³ baseline at both 10 and 50 denoising steps to compare each fusion method with diffusion at the same step count. We also test whether a reliability mask can guide the internal gate toward wet-image features in reliable regions. The fusion experiments use the original gate (λ = 0).
 
 **Fusion and student training.** We split the correction *D − A* into broad and fine changes. Fixed fusion adds the full broad change and half the fine change to *A*. Learned fusion predicts a weight for each band at each pixel, with an option to share a weight across bands. The one-pass student takes the wet image and *A*. We train it on clean references and test whether adding the fixed 10-step fusion result as a teacher improves its predictions. The drifting variants adapt the objective of Deng et al. (2026) to spatial features from a frozen VGG16 encoder.
 
@@ -28,9 +28,9 @@ Raindrops hide parts of a scene, and reflections superimpose another scene on th
 | Cross-estimate | 1 | 28.7859 | 0.10160 | 1.725 |
 | Cross-estimate | 2 | 22.9690 | 0.25453 | 3.353 |
 
-The ratio averages the relative color and edge errors in regions where the wet input is already close to the clean reference. The validation rule allowed at most a 0.05 dB loss in Y-PSNR and a 0.002 increase in LPIPS. All six guided settings exceeded the Y-PSNR limit. [Validation measurements](docs/results/gate-validation.csv)
+The ratio averages the relative color and edge errors in regions where the wet input is already close to the clean reference. The validation rule allowed at most a 0.05 dB loss in Y-PSNR and a 0.002 increase in LPIPS. All six guided settings exceeded the Y-PSNR limit.
 
-**Official test.** Across 277 photos, filtering at λ = 0.5 increased both color and edge error in reliable regions relative to the original gate. Both runs used diffusion seed 231. [Visual comparisons](#visual-comparisons)
+**Official test.** Across 277 photos, filtering at λ = 0.5 increased both color and edge error in reliable regions relative to the original gate. Both runs used diffusion seed 231.
 
 ### Fusion and one-pass students
 
@@ -41,9 +41,10 @@ The ratio averages the relative color and edge errors in regions where the wet i
 | Method | Y-PSNR (dB) ↑ | Y-SSIM ↑ | LPIPS ↓ | SIFT coverage ↑ |
 | --- | ---: | ---: | ---: | ---: |
 | Stage I | 28.8154 | 0.93536 | 0.09246 | 45.80% |
-| DiffUR³, 50 steps | 29.3516 | 0.93723 | 0.08070 | 40.72% |
-| Fixed two-band fusion, 10 steps | 29.5924 | 0.94090 | 0.07934 | 45.42% |
-| Two learned maps, 50 steps | **29.6010** | 0.94197 | **0.07458** | 46.42% |
+| DiffUR³ baseline, 10 steps | 29.4161 | 0.93611 | 0.08517 | 40.70% |
+| **Fixed two-band fusion, 10 steps** | **29.5924** | **0.94090** | **0.07934** | **45.42%** |
+| DiffUR³ baseline, 50 steps | 29.3516 | 0.93723 | 0.08070 | 40.72% |
+| **Two learned maps, 50 steps** | **29.6010** | **0.94197** | **0.07458** | **46.42%** |
 | Teacher-trained drifting student | 28.8152 | 0.93535 | 0.09250 | 45.80% |
 
 The table uses image means for Y-PSNR, Y-SSIM and the LPIPS perceptual metric (Zhang et al., 2018), and scene means for SIFT coverage.
@@ -65,6 +66,7 @@ MaskDrift-DiffUR3/
 ├── demo.py                Run fixed fusion on the example crop
 ├── scripts/               Download experiment assets and check the mask decision
 ├── tests/                 Automated checks for restoration, metrics and the demo
+├── presentation/          Final project slides (PDF)
 ├── docs/
 │   ├── figures/           Pipeline drawing and restoration comparisons
 │   └── results/           Official test and mask validation tables
