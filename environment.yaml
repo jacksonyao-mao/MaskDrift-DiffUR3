@@ -1,0 +1,27 @@
+name: maskdrift
+channels:
+  - pytorch
+  - nvidia
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - pytorch=2.4.1
+  - torchvision=0.19.1
+  - pytorch-cuda=11.8
+  - pip:
+      - numpy==1.24.4
+      - scipy==1.10.1
+      - Pillow==10.4.0
+      - opencv-python-headless==4.11.0.86
+      - einops==0.8.1
+      - ftfy==6.2.0
+      - omegaconf==2.3.0
+      - packaging==24.2
+      - regex==2024.11.6
+      - tqdm==4.67.1
+      - gdown==5.2.0
+      - setuptools==79.0.1
+      - pytorch-lightning==1.9.5
+      - torchmetrics==0.11.4
+      - lpips==0.1.4

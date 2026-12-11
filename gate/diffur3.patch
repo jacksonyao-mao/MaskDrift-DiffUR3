@@ -1,5 +1,5 @@
 diff --git a/inference.py b/inference.py
-index d0afe059c456dafc12a6bb807d1d19ee4a754c26..be2bebb50ff41050e6e0107097e47f1da315853b 100644
+index d0afe059c456dafc12a6bb807d1d19ee4a754c26..c6eeca4f5b4e6b2e92cc52127f76cb266b2c0f74 100644
 --- a/inference.py
 +++ b/inference.py
 @@ -1,4 +1,5 @@
@@ -8,7 +8,7 @@ index d0afe059c456dafc12a6bb807d1d19ee4a754c26..be2bebb50ff41050e6e0107097e47f1d
  import random
  from pathlib import Path
  
-@@ -101,6 +102,38 @@ def list_inputs(input_path: Path):
+@@ -101,6 +102,41 @@ def list_inputs(input_path: Path):
      return sorted(paths, key=lambda path: path.name.lower())
  
  
@@ -33,11 +33,14 @@ index d0afe059c456dafc12a6bb807d1d19ee4a754c26..be2bebb50ff41050e6e0107097e47f1d
 +    with Image.open(path) as source:
 +        if source.size != (width, height):
 +            raise ValueError(f"Mask {path} has size {source.size}, expected {(width, height)}.")
-+        if source.mode not in ("1", "L", "F") and not source.mode.startswith("I;16"):
++        png16 = source.mode == "I" and source.format == "PNG"
++        if not png16 and source.mode not in ("1", "L", "F") and not source.mode.startswith("I;16"):
 +            raise ValueError(f"Mask {path} must be a single-channel binary, 8-bit, 16-bit or float image.")
 +        values = np.array(source)
 +    mask = values.astype(np.float32)
-+    if np.issubdtype(values.dtype, np.unsignedinteger):
++    if png16:
++        mask /= 65535
++    elif np.issubdtype(values.dtype, np.unsignedinteger):
 +        mask /= np.iinfo(values.dtype).max
 +    if not np.all((mask >= 0) & (mask <= 1)):
 +        raise ValueError(f"Mask {path} contains invalid confidence values; float masks must be in [0, 1].")
@@ -47,7 +50,7 @@ index d0afe059c456dafc12a6bb807d1d19ee4a754c26..be2bebb50ff41050e6e0107097e47f1d
  def validate_args(args) -> torch.device:
      input_path = Path(args.input)
      if not input_path.exists():
-@@ -126,6 +159,11 @@ def validate_args(args) -> torch.device:
+@@ -126,6 +162,11 @@ def validate_args(args) -> torch.device:
              raise ValueError("--tile_stride must be a positive multiple of 8 and no larger than --tile_size.")
      if args.steps <= 0:
          raise ValueError("--steps must be positive.")
@@ -59,7 +62,7 @@ index d0afe059c456dafc12a6bb807d1d19ee4a754c26..be2bebb50ff41050e6e0107097e47f1d
  
      if args.device == "cuda" and not torch.cuda.is_available():
          raise RuntimeError("CUDA was requested but is not available.")
-@@ -134,12 +172,16 @@ def validate_args(args) -> torch.device:
+@@ -134,12 +175,16 @@ def validate_args(args) -> torch.device:
      return torch.device(args.device)
  
  
@@ -77,7 +80,7 @@ index d0afe059c456dafc12a6bb807d1d19ee4a754c26..be2bebb50ff41050e6e0107097e47f1d
  
      if args.tile and (image.shape[-2] < args.tile_size or image.shape[-1] < args.tile_size):
          raise ValueError(
-@@ -167,6 +209,7 @@ def process_image(path, output_dir, stage1, pipeline, args, device, to_tensor) -
+@@ -167,6 +212,7 @@ def process_image(path, output_dir, stage1, pipeline, args, device, to_tensor) -
              tile_stride=args.tile_stride,
              steps=args.steps,
              fidelity_input=image,
@@ -85,7 +88,7 @@ index d0afe059c456dafc12a6bb807d1d19ee4a754c26..be2bebb50ff41050e6e0107097e47f1d
          )
          restored = restored[:, :, :height, :width]
  
-@@ -191,6 +234,10 @@ def parse_args():
+@@ -191,6 +237,10 @@ def parse_args():
      parser.add_argument("--tile", action="store_true", help="Use tiled condition encoding, sampling, and decoding.")
      parser.add_argument("--tile_size", type=int, default=640)
      parser.add_argument("--tile_stride", type=int, default=320)
@@ -96,7 +99,7 @@ index d0afe059c456dafc12a6bb807d1d19ee4a754c26..be2bebb50ff41050e6e0107097e47f1d
      return parser.parse_args()
  
  
-@@ -203,12 +250,13 @@ def main() -> None:
+@@ -203,12 +253,13 @@ def main() -> None:
      inputs = list_inputs(Path(args.input))
      if not inputs:
          raise FileNotFoundError(f"No supported images found in: {args.input}")

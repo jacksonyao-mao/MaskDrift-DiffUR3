@@ -8,30 +8,16 @@ import math
 import os
 from pathlib import Path
 import random
-import sys
 import time
 
-ROOT = Path(__file__).resolve().parent
-REPO = ROOT / "DiffUR3"
-OUT = ROOT / "output" / "mask_guided"
-TRAIN = ROOT / "RDRF" / "RDRF-training"
-TEST = ROOT / "RDRF" / "RDRF-testing"
-BASELINE = ROOT / "output" / "diffur3_rdrf"
-os.environ.setdefault("TORCH_HOME", str(ROOT / ".cache" / "diffur3" / "torch"))
-os.environ.setdefault("TQDM_DISABLE", "1")
-sys.path.insert(0, str(REPO))
-
-import cv2
-import lpips
 import numpy as np
 from PIL import Image
 import torch
-from torchvision.transforms import ToTensor
 from torchvision.utils import save_image
 
 import inference
 from utils.common import calculate_psnr, calculate_ssim
-from mask_experiment_utils import discrepancy_signals, filtering_signals, estimate_mask, region_metrics
+from .masks import discrepancy_signals, filtering_signals, estimate_mask, region_metrics
 
 
 def save_json(path, value):
@@ -70,19 +56,22 @@ def protocol():
     path = OUT / "protocol.json"
     if path.exists():
         return read_json(path)
-    scenes = sorted(p.stem for p in (TRAIN / "GT").glob("*.png"))
+    scenes = sorted(p.stem for p in TRAIN.gt.glob("*.png"))
+    names = sorted(p.name for p in TEST.wet.glob("*.png"))
+    if len(scenes) != 216 or (len(names), len({n.split("-")[0] for n in names})) != (277, 91):
+        raise ValueError("Expected 216 training scenes and 277 official test images from 91 scenes.")
     rng = random.Random(302)
     validation = sorted(rng.sample(scenes, 24))
     calibration = [scene for scene in scenes if scene not in validation]
     def one_per_scene(ids):
-        return [rng.choice(sorted((TRAIN / "LQ").glob(scene + "-*.png"))).name for scene in ids]
+        return [rng.choice(sorted(TRAIN.wet.glob(scene + "-*.png"))).name for scene in ids]
     plan = {
         "seed": 302,
         "train_scenes": calibration,
         "validation_scenes": validation,
         "calibration_images": one_per_scene(calibration),
         "validation_images": one_per_scene(validation),
-        "test_images": sorted(p.name for p in (TEST / "LQ").glob("*.png")),
+        "test_images": names,
         "mask_methods": ["cross", "filter"],
         "strengths": [0.5, 1.0, 2.0],
         "smoothing_sigma_pixels": 2.0,
@@ -106,12 +95,14 @@ def protocol():
 
 
 def verify_manifest(plan):
-    sources = ["mask_experiment.py", "mask_experiment_utils.py",
-               "DiffUR3/model/controlnet.py", "DiffUR3/model/cldm.py",
-               "DiffUR3/pipeline/pipeline.py", "DiffUR3/utils/sampler.py", "DiffUR3/inference.py"]
+    folder = Path(__file__).resolve().parent
+    sources = {"gate/experiment.py": Path(__file__), "gate/masks.py": folder / "masks.py"}
+    for name in ("model/controlnet.py", "model/cldm.py", "pipeline/pipeline.py", "utils/sampler.py", "inference.py"):
+        sources["DiffUR3/" + name] = REPO / name
     manifest = {
         "protocol_sha256": hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest(),
-        "sources": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in sources},
+        "sources": {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in sources.items()},
+        "paths": {"training": str(TRAIN.wet), "test": str(TEST.wet), "weights": str(WEIGHTS), "baseline": str(BASELINE)},
         "torch": str(torch.__version__), "cuda": torch.version.cuda,
         "gpu": torch.cuda.get_device_name(),
     }
@@ -124,10 +115,10 @@ def verify_manifest(plan):
 def build():
     args = argparse.Namespace(
         config=str(REPO / "configs" / "inference.yaml"),
-        ckpt_stage1=str(REPO / "pretrained_models" / "stage1.pth"),
-        ckpt_stage2=str(REPO / "pretrained_models" / "stage2.pt"),
-        sd_ckpt=str(REPO / "pretrained_models" / "v2-1_512-ema-pruned.ckpt"),
-        fidelity_ckpt=str(REPO / "pretrained_models" / "fidelity_encoder.pt"),
+        ckpt_stage1=str(WEIGHTS / "stage1.pth"),
+        ckpt_stage2=str(WEIGHTS / "stage2.pt"),
+        sd_ckpt=str(WEIGHTS / "v2-1_512-ema-pruned.ckpt"),
+        fidelity_ckpt=str(WEIGHTS / "fidelity_encoder.pt"),
     )
     inference.seed_everything(231)
     stage1, pipeline = inference.build_pipeline(args, torch.device("cuda"))
@@ -185,8 +176,8 @@ def calibrate(plan, stage1):
         return read_json(path)
     samples = defaultdict(list)
     for i, name in enumerate(plan["calibration_images"], 1):
-        x = read_rgb(TRAIN / "LQ" / name)
-        a = stage1_image(stage1, TRAIN / "LQ" / name, OUT / "stage1_training" / name)
+        x = read_rgb(TRAIN.wet / name)
+        a = stage1_image(stage1, TRAIN.wet / name, OUT / "stage1_training" / name)
         for key, value in (discrepancy_signals(x, a) | filtering_signals(x)).items():
             samples[key].append(value[::8, ::8].reshape(-1))
         if i % 24 == 0:
@@ -228,10 +219,10 @@ def run_image(name, data, stage1, pipeline, method, strength, scales, destinatio
         if cached["image"] != name or cached["method"] != method or cached["lambda"] != strength:
             raise ValueError(f"Cached configuration mismatch at {record}")
         return cached
-    x = read_rgb(data / "LQ" / name)
-    gt = read_rgb(data / "GT" / (name.split("-")[0] + ".png"))
+    x = read_rgb(data.wet / name)
+    gt = read_rgb(data.gt / (name.split("-")[0] + ".png"))
     cache = BASELINE / "stage1" / name if data == TEST else OUT / "stage1_training" / name
-    a = stage1_image(stage1, data / "LQ" / name, cache)
+    a = stage1_image(stage1, data.wet / name, cache)
     mask = None
     started = time.perf_counter()
     if method != "baseline":
@@ -254,7 +245,7 @@ def zero_check(pipeline):
     checks = []
     for name in ("001-001.png", "045-003.png", "091-010.png"):
         path = OUT / "zero_check" / name
-        x, a = read_rgb(TEST / "LQ" / name), read_rgb(BASELINE / "stage1" / name)
+        x, a = read_rgb(TEST.wet / name), read_rgb(BASELINE / "stage1" / name)
         if not valid_png(path):
             restore(pipeline, x, a, np.full(x.shape[:2], 0.8, dtype=np.float32), 0, path)
         expected = read_rgb(BASELINE / (Path(name).stem + "_output.png"))
@@ -310,8 +301,8 @@ def summarize_test(plan, perceptual):
         if path.exists():
             row = read_json(path)
         else:
-            x = read_rgb(TEST / "LQ" / name)
-            gt = read_rgb(TEST / "GT" / (name.split("-")[0] + ".png"))
+            x = read_rgb(TEST.wet / name)
+            gt = read_rgb(TEST.gt / (name.split("-")[0] + ".png"))
             pred = read_rgb(BASELINE / (Path(name).stem + "_output.png"))
             row = {"image": name, "scene": name.split("-")[0], "metrics": score(pred, x, gt, perceptual)}
             save_json(path, row)
@@ -357,7 +348,7 @@ def benchmark(plan, selected, scales, stage1, pipeline):
             torch.cuda.synchronize()
             torch.cuda.reset_peak_memory_stats()
             started = time.perf_counter()
-            x = read_rgb(TRAIN / "LQ" / name)
+            x = read_rgb(TRAIN.wet / name)
             xt = tensor(x)
             with torch.inference_mode():
                 a = stage1(inference.pad_to_multiples_of(xt, 8, "reflect")).clamp(0, 1)
@@ -379,10 +370,10 @@ def benchmark(plan, selected, scales, stage1, pipeline):
     save_json(OUT / "benchmark.json", rows)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=["prepare", "validate", "test", "all"], default="all")
-    args = parser.parse_args()
+def run(paths, phase):
+    global REPO, OUT, TRAIN, TEST, BASELINE, WEIGHTS
+    REPO, OUT, BASELINE, WEIGHTS = paths.patched, paths.output, paths.baseline, paths.weights
+    TRAIN, TEST = paths.split("training"), paths.split("testing")
     OUT.mkdir(parents=True, exist_ok=True)
     plan = protocol()
     verify_manifest(plan)
@@ -397,17 +388,18 @@ def main():
         status["phase"] = "calibration"
         save_json(OUT / "status.json", status)
         scales = calibrate(plan, stage1)
-        if args.phase == "prepare":
+        if phase == "prepare":
             status["phase"] = "prepared"
             return
+        import lpips
         perceptual = lpips.LPIPS(net="alex").cuda().eval().requires_grad_(False)
-        if args.phase in ("all", "validate"):
+        if phase in ("all", "validate"):
             status["phase"] = "validation"
             save_json(OUT / "status.json", status)
             selection = validate(plan, scales, stage1, pipeline, perceptual)
         else:
             selection = read_json(OUT / "selection.json")
-        if args.phase == "validate":
+        if phase == "validate":
             status["phase"] = "validated"
             return
         selected = selection["selected"]
@@ -429,7 +421,3 @@ def main():
     finally:
         status["updated_unix"] = time.time()
         save_json(OUT / "status.json", status)
-
-
-if __name__ == "__main__":
-    main()

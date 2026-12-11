@@ -1,0 +1,144 @@
+\documentclass[tikz,border=5pt]{standalone}
+\usepackage{amsmath,graphicx}
+\usetikzlibrary{arrows.meta,calc,backgrounds}
+\renewcommand{\familydefault}{\sfdefault}
+\definecolor{ink}{HTML}{20303C}
+\definecolor{wire}{HTML}{354653}
+\definecolor{panel}{HTML}{F6F8FA}
+\definecolor{border}{HTML}{CDD6DF}
+\definecolor{frozen}{HTML}{E9EDF0}
+\definecolor{blue}{HTML}{365F8D}
+\definecolor{bluewash}{HTML}{E3EDF6}
+\definecolor{purple}{HTML}{70508B}
+\definecolor{lilac}{HTML}{EFE8F5}
+\definecolor{green}{HTML}{32745F}
+\definecolor{mint}{HTML}{E5F2EA}
+\definecolor{amber}{HTML}{956131}
+\definecolor{sand}{HTML}{FBF0DF}
+\definecolor{muted}{HTML}{50616C}
+\tikzset{
+  frame/.style={rounded corners=4pt,draw=border,fill=panel,line width=.55pt},
+  block/.style={rounded corners=3pt,draw=wire!72,line width=.75pt,
+    align=center,inner sep=3pt,text=ink},
+  header/.style={anchor=west,font=\sffamily\bfseries\large},
+  small/.style={font=\sffamily\small,text=muted},
+  flow/.style={-{Stealth[length=2.3mm,width=1.7mm]},draw=wire,line width=.9pt,rounded corners=2pt},
+  train/.style={flow,draw=purple,dash pattern=on 3pt off 2pt},
+  mask/.style={flow,draw=amber},
+  pics/snow/.style={code={\foreach \a in {0,60,...,300}{
+    \draw[blue,line width=.55pt] (0,0)--(\a:.10)
+      (\a:.065)--++(\a+45:.038) (\a:.065)--++(\a-45:.038);}}},
+  pics/learn/.style={code={
+    \fill[amber] (0,.12) .. controls (.02,.055) and (.115,.01) .. (.085,-.044)
+      .. controls (.055,-.135) and (-.08,-.125) .. (-.083,-.04)
+      .. controls (-.09,.025) and (-.023,.048) .. (0,.12);
+    \fill[orange!77] (0,.038) .. controls (.009,0) and (.05,-.014) .. (.036,-.052)
+      .. controls (.025,-.09) and (-.04,-.09) .. (-.04,-.05)
+      .. controls (-.04,-.017) and (-.01,.004) .. (0,.038);}}
+}
+\newcommand{\photo}[5]{\node[draw=wire!55,rounded corners=1pt,inner sep=0pt,
+ outer sep=0pt,fill=white,line width=.45pt] (#1) at (#2,#3)
+ {\includegraphics[width=#4cm,height=#4cm]{#5}};}
+\newcommand{\imgroot}{../../examples/057-001}
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=1cm,text=ink,font=\sffamily\normalsize]
+\fill[white] (-.40,-.03) rectangle (21.03,8.93);
+\draw[frame] (0,4.37) rectangle (11.77,8.32);
+\draw[frame] (12.03,3.22) rectangle (20.96,8.32);
+\draw[frame] (0,.14) rectangle (20.96,2.82);
+\node[header] at (.33,7.90) {Restoration backbone};
+\node[header] at (12.38,7.90) {Two-band fusion};
+\node[header] at (.33,2.44) {One-pass student};
+
+\pic at (12.55,8.70) {snow};
+\node[anchor=west,small] at (12.72,8.70) {Frozen weights};
+\pic at (15.52,8.70) {learn};
+\node[anchor=west,small] at (15.68,8.70) {Trained weights};
+\draw[train] (18.48,8.70)--(19.03,8.70);
+\node[anchor=west,small] at (19.08,8.70) {Training only};
+
+% The wet input bypasses Stage I to join its output before both downstream routes.
+\photo{wet}{1.05}{6.17}{1.36}{\imgroot/wet.png}
+\node at (1.05,5.19) {Input $X$};
+\node[block,fill=frozen,minimum width=2.47cm,minimum height=1.12cm] (stage) at (3.68,6.17)
+ {\textbf{Stage I}\\DRSformer};
+\pic at (4.70,6.55) {snow};
+\draw[flow] (wet.east)--(stage.west);
+\coordinate (wettap) at (2.04,6.17);
+\coordinate (join) at (5.69,6.17);
+\coordinate (pair) at (6.20,6.17);
+\fill[wire] (wettap) circle (1.35pt);
+\draw[draw=wire,line width=.78pt,rounded corners=2pt]
+ (wettap)--(2.04,5.16)--(5.69,5.16)--(join);
+\node[small,fill=panel,inner sep=2pt] at (3.76,5.16) {wet input $X$};
+\draw[draw=wire,line width=.90pt] (stage.east)--(pair);
+\node[small] at (5.30,6.48) {$A$};
+\fill[wire] (join) circle (1.35pt);
+
+% The reliability estimator is an optional intervention in the internal gate.
+\draw[block,fill=frozen] (6.75,5.39) rectangle (11.40,7.11);
+\node[anchor=east,font=\sffamily\bfseries] at (11.00,6.79) {Stage II\; DiffUR$^3$};
+\pic at (11.17,6.85) {snow};
+\node[block,fill=white,minimum width=1.51cm,minimum height=.82cm] (gate) at (7.76,6.17) {Latent\\gate};
+\node[block,fill=white,minimum width=2.21cm,minimum height=.82cm] (decode) at (10.02,6.17)
+ {Denoise $k$ steps\\and decode};
+\draw[flow] (gate.east)--(decode.west);
+\draw[flow] (pair)--(gate.west);
+\node[small,fill=panel,inner sep=1pt] at (6.13,6.49) {$X,A$};
+\node[block,fill=sand,draw=amber,text=amber,minimum width=4.63cm,minimum height=.83cm] (mask)
+ at (8.86,7.77) {\textbf{Optional mask} $M$\quad $\lambda(1-2M)$\\[-1pt]
+ {\small Filter $X$ or compare $X,A$}};
+\draw[mask] (join)|-(mask.west);
+\draw[mask] (mask.south -| gate.north)--(gate.north);
+\fill[wire] (pair) circle (1.35pt);
+
+% Both fusion rules reuse the initial estimate and the frequency decomposition.
+\node[block,fill=white,minimum width=2.81cm,minimum height=2.29cm] (split) at (13.92,6.12) {};
+\node[font=\sffamily\bfseries] at (13.92,6.95) {Split correction};
+\node at (13.92,6.58) {$\Delta=D_k-A$};
+\photo{broad}{13.24}{5.98}{.77}{bands/broad.png}
+\photo{detail}{14.60}{5.98}{.77}{bands/detail.png}
+\node[small] at (13.24,5.33) {Broad $B$};
+\node[small] at (14.60,5.33) {Detail $H$};
+\draw[flow] (decode.east)--(split.west |- decode.east);
+\node[fill=white,inner sep=1.1pt] at (11.87,6.50) {$D_k$};
+\draw[flow] (pair)--(6.20,4.71)--(13.92,4.71)--(split.south);
+\node[small,fill=panel,inner sep=1.7pt] at (9.35,4.71) {Stage I estimate $A$};
+
+\node[block,draw=purple,fill=lilac,minimum width=4.35cm,minimum height=1.49cm] (soft)
+ at (18.37,6.54) {\textbf{Learned fusion}\\[-1pt]$A+w_B B+w_H H$\\[-1pt]
+ {\small U-Net maps from $(X,A,D_{50})$}};
+\pic at (20.33,7.09) {learn};
+\node[block,draw=blue,fill=bluewash,minimum width=4.35cm,minimum height=1.27cm] (fixed)
+ at (18.37,4.37) {\textbf{Fixed fusion}\\[-1pt]$A+B+\tfrac12 H$};
+\draw[draw=wire,line width=.85pt] (split.east)--(15.79,6.12);
+\fill[wire] (15.79,6.12) circle (1.35pt);
+\draw[flow] (15.79,6.12)|-(soft.west);
+\draw[flow] (15.79,6.12)|-(fixed.west);
+
+% Route the shared inputs directly into the student's inference path.
+\coordinate (branch) at (6.20,4.71);
+\fill[wire] (branch) circle (1.35pt);
+\draw[flow] (branch)--(6.20,3.57)--(-.27,3.57)|-(.40,1.29);
+\node[small,fill=white,inner sep=2pt] at (2.80,3.57) {Shared inputs $X,A$};
+\photo{xsmall}{.94}{1.29}{1.04}{\imgroot/wet.png}
+\photo{asmall}{2.15}{1.29}{1.04}{\imgroot/stage1.png}
+\node[small] at (.94,.51) {$X$};
+\node[small] at (2.15,.51) {$A$};
+\node[block,draw=purple,fill=lilac,minimum width=3.55cm,minimum height=1.12cm] (student)
+ at (5.53,1.29) {\textbf{Residual U-Net}\\$r_\theta(X,A)$};
+\pic at (7.08,1.66) {learn};
+\draw[flow] (asmall.east)--(student.west);
+\node[block,draw=green,fill=mint,minimum width=3.19cm,minimum height=1.12cm] (estimate)
+ at (9.72,1.29) {\textbf{Student estimate}\\$A+r_\theta(X,A)$};
+\draw[flow] (student.east)--(estimate.west);
+\node[block,draw=purple,fill=white,minimum width=3.03cm,minimum height=1.12cm] (loss)
+ at (14.03,1.29) {\textbf{Student loss}\\{\small RGB and edge errors}};
+\draw[train] (estimate.east)--(loss.west);
+\draw[train] (fixed.south)--(18.37,2.99)--(14.03,2.99)--(loss.north);
+\node[small,text=purple,fill=white,inner sep=2pt] at (16.26,2.99) {Optional $k=10$ teacher};
+\photo{clean}{19.23}{1.29}{1.06}{\imgroot/gt.png}
+\node[small] at (19.23,.48) {Clean reference};
+\draw[train] (clean.west)--(loss.east);
+\end{tikzpicture}
+\end{document}

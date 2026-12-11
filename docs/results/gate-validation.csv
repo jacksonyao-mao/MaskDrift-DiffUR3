@@ -1,0 +1,8 @@
+mask_estimator,lambda,y_psnr_db,lpips,reliable_error_ratio,fidelity_rule
+Original gate,0,34.1226,0.05055,1.000,Reference
+Filtering,0.5,33.4803,0.05224,1.073,Fail
+Filtering,1,30.5148,0.08486,1.447,Fail
+Filtering,2,23.3918,0.24351,3.178,Fail
+Cross-estimate,0.5,33.3773,0.05249,1.080,Fail
+Cross-estimate,1,28.7859,0.10160,1.725,Fail
+Cross-estimate,2,22.9690,0.25453,3.353,Fail
