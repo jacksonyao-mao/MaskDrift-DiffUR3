@@ -8,17 +8,13 @@ Raindrops hide parts of a scene, and reflections superimpose another scene on th
 
 ## Method
 
-**Restoration and mask guidance.** We use DiffUR³ and its paired RDRF benchmark (Liu et al., 2026). Its first stage, DRSformer (Chen et al., 2023), produces an initial restoration, *A*. The diffusion stage conditions on the wet image and *A* to produce a second restoration, *D*. Hanyang’s experiment tests whether a reliability mask can guide the internal gate toward wet-image features in reliable regions. The fusion experiments use the original gate (λ = 0).
+**Restoration and mask guidance.** We use DiffUR³ and its paired RDRF benchmark (Liu et al., 2026). Its first stage, DRSformer (Chen et al., 2023), produces an initial restoration, *A*. The diffusion stage conditions on the wet image and *A* to produce a second restoration, *D*. We test whether a reliability mask can guide the internal gate toward wet-image features in reliable regions. The fusion experiments use the original gate (λ = 0).
 
-**Fusion and student training.** Sihan’s method splits the correction *D − A* into broad and fine changes. Fixed fusion adds the full broad change and half the fine change to *A*. Learned fusion predicts a weight for each band at each pixel, with an option to share a weight across bands. The one-pass student takes the wet image and *A*. We train it on clean references and test whether adding the fixed 10-step fusion result as a teacher improves its predictions. The drifting variants adapt the objective of Deng et al. (2026) to spatial features from a frozen VGG16 encoder.
+**Fusion and student training.** We split the correction *D − A* into broad and fine changes. Fixed fusion adds the full broad change and half the fine change to *A*. Learned fusion predicts a weight for each band at each pixel, with an option to share a weight across bands. The one-pass student takes the wet image and *A*. We train it on clean references and test whether adding the fixed 10-step fusion result as a teacher improves its predictions. The drifting variants adapt the objective of Deng et al. (2026) to spatial features from a frozen VGG16 encoder.
 
 ## Results on RDRF
 
-### Reliability mask (Hanyang Wang)
-
-On validation photo **008-029**, the filtering mask assigns high reliability to much of the sky and lower reliability to the railing. Brighter pixels give the wet-image features more weight in the Stage II gate.
-
-![Hanyang’s mask on validation photo 008-029. The wet photo is on the left and the grayscale filtering reliability map is on the right.](docs/figures/reliability-map.png)
+### Reliability mask
 
 **Validation favored the original gate (λ = 0).** On 24 held-out scenes, filtering at λ = 0.5 gave the lowest reliable-region error among the six guided settings. Even at that strength, Y-PSNR fell by **0.6423 dB** and the reliable-region error ratio reached **1.073**, a 7.3% increase over the original gate.
 
@@ -34,11 +30,9 @@ On validation photo **008-029**, the filtering mask assigns high reliability to 
 
 The ratio averages the relative color and edge errors in regions where the wet input is already close to the clean reference. The validation rule allowed at most a 0.05 dB loss in Y-PSNR and a 0.002 increase in LPIPS. All six guided settings exceeded the Y-PSNR limit. [Validation measurements](docs/results/gate-validation.csv)
 
-**Official test.** Across 277 photos, filtering at λ = 0.5 increased both color and edge error in reliable regions relative to the original gate. Both runs used diffusion seed 231. Photo **042-007** had the largest increase in whole-image edge error. The crops show the same tree canopy in the two restorations and the clean reference.
+**Official test.** Across 277 photos, filtering at λ = 0.5 increased both color and edge error in reliable regions relative to the original gate. Both runs used diffusion seed 231. [Visual comparisons](#visual-comparisons)
 
-![Official test photo 042-007. The original gate, filtering-guided gate, and clean reference show the same tree branches.](docs/figures/mask-guidance.png)
-
-### Fusion and one-pass students (Sihan Yao)
+### Fusion and one-pass students
 
 Across **277 official test photos from 91 scenes**, fixed 10-step fusion improved Y-PSNR by 0.2408 dB over 50-step diffusion. Learning separate weights for the two bands gave the highest Y-PSNR in the table. The drifting student finished 0.7772 dB below its teacher. The full table includes the blend and residual ablations. [Official test results](docs/results/official-test.csv)
 
@@ -105,6 +99,14 @@ python -m gate reproduce
 
 ## Visual comparisons
 
+**Filtering mask.** In validation photo 008-029, the filtering mask assigns high reliability to much of the sky and lower reliability to the railing. Brighter pixels give the wet-image features more weight in the Stage II gate.
+
+![Wet photo 008-029 beside its grayscale filtering mask. The sky is bright in the mask and the railing is darker.](docs/figures/reliability-map.png)
+
+**Effect of mask guidance.** Official-test photo 042-007 had the largest increase in whole-image edge error with filtering at λ = 0.5. The three crops show the same tree canopy, from left to right, with the original gate, with mask guidance, and in the clean reference.
+
+![Matched tree-canopy crops from photo 042-007 using the original gate and mask-guided gate, alongside the clean reference.](docs/figures/mask-guidance.png)
+
 **Learned fusion.** Photo 091-005 is the median case by change in Sobel error for two learned maps with a residual, compared with DiffUR³-50.
 
 ![Matched crops comparing learned fusion, the diffusion baseline and the clean reference](docs/figures/learned-fusion.png)
@@ -114,6 +116,11 @@ python -m gate reproduce
 ![Stage I, fixed 10-step teacher, student and clean reference](docs/figures/fusion-student.png)
 
 The gallery records the image IDs and how each example was selected. [Figure provenance](docs/figures/README.md)
+
+## Individual contributions
+
+- **Sihan Yao** proposed the project, developed the fixed and learned fusion methods, and led the drifting-based student experiments.
+- **Hanyang Wang** led the Stage II reliability-mask experiments, evaluated the two mask estimators, and prepared the presentation.
 
 ## References
 
