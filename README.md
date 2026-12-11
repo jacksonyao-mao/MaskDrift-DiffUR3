@@ -28,9 +28,9 @@ Raindrops hide parts of a scene, and reflections superimpose another scene on th
 | Cross-estimate | 1 | 28.7859 | 0.10160 | 1.725 |
 | Cross-estimate | 2 | 22.9690 | 0.25453 | 3.353 |
 
-The ratio averages the relative color and edge errors in regions where the wet input is already close to the clean reference. The validation rule allowed at most a 0.05 dB loss in Y-PSNR and a 0.002 increase in LPIPS. All six guided settings exceeded the Y-PSNR limit. [Validation measurements](docs/results/gate-validation.csv)
+The ratio averages the relative color and edge errors in regions where the wet input is already close to the clean reference. The validation rule allowed at most a 0.05 dB loss in Y-PSNR and a 0.002 increase in LPIPS. All six guided settings exceeded the Y-PSNR limit.
 
-**Official test.** Across 277 photos, filtering at λ = 0.5 increased both color and edge error in reliable regions relative to the original gate. Both runs used diffusion seed 231. [Visual comparisons](#visual-comparisons)
+**Official test.** Across 277 photos, filtering at λ = 0.5 increased both color and edge error in reliable regions relative to the original gate. Both runs used diffusion seed 231.
 
 ### Fusion and one-pass students
 
@@ -66,6 +66,7 @@ MaskDrift-DiffUR3/
 ├── demo.py                Run fixed fusion on the example crop
 ├── scripts/               Download experiment assets and check the mask decision
 ├── tests/                 Automated checks for restoration, metrics and the demo
+├── presentation/          Final project slides (PDF)
 ├── docs/
 │   ├── figures/           Pipeline drawing and restoration comparisons
 │   └── results/           Official test and mask validation tables
