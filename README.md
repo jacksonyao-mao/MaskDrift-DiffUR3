@@ -12,6 +12,45 @@ Raindrops hide parts of a scene, and reflections superimpose another scene on th
 
 **Fusion and student training.** We split the correction *D − A* into broad and fine changes. Fixed fusion adds the full broad change and half the fine change to *A*. Learned fusion predicts a weight for each band at each pixel, with an option to share a weight across bands. The one-pass student takes the wet image and *A*. We train it on clean references and test whether adding the fixed 10-step fusion result as a teacher improves its predictions. The drifting variants adapt the objective of Deng et al. (2026) to spatial features from a frozen VGG16 encoder.
 
+## Data and checkpoints
+
+### RDRF photographs
+
+We use the [RainDrop and ReFlection (RDRF) dataset](https://github.com/hezw2016/RDRF-dataset) from Liu et al. One clean reference can correspond to several photographs of the same scene taken through glass with different raindrop and reflection patterns. For example, `001-002.png` and `001-003.png` share the reference `001.png`.
+
+The [example crop](examples/README.md) below shows photo 057-001. RDRF supplies the first and last images. We generated the middle two with the released DiffUR³ models.
+
+| Wet input | Stage I | Stage II, 50 steps | Clean reference |
+| :---: | :---: | :---: | :---: |
+| ![Wet glass in front of a railing](examples/057-001/wet.png) | ![Initial DRSformer restoration](examples/057-001/stage1.png) | ![Diffusion refinement after 50 steps](examples/057-001/diffur3_50.png) | ![Paired clean view of the railing](examples/057-001/gt.png) |
+
+We split `RDRF-training` **by scene** to keep photos sharing a clean reference together. Both studies used the same 192 scenes for fitting and the same 24 for validation. The table counts wet photos.
+
+| Purpose | Scenes | Mask experiment | Fusion and students |
+| --- | ---: | --- | --- |
+| Fitting | 192 | 192 photos to calibrate the masks | 1,536 photos to train the learned models |
+| Validation | 24 | 24 photos to compare gate settings | 72 photos to select checkpoints and fit the global blend |
+| Final scoring on `RDRF-testing` | 91 | 277 photos | The same 277 photos |
+
+The [development list](fusion/splits/development.csv) and [official test list](fusion/splits/official_test.csv) identify the exact fusion and student pairs. The [mask protocol](gate/experiment.py) samples one view per training and validation scene with seed 302.
+
+### Where the weights come from
+
+We kept the four [pretrained checkpoints distributed by the DiffUR³ authors](https://github.com/XingyuLiu00/DiffUR3#-pre-trained-models) frozen throughout our experiments.
+
+| File in `weights/` | Role |
+| --- | --- |
+| `stage1.pth` | DRSformer produces the initial restoration *A*. |
+| `v2-1_512-ema-pruned.ckpt` | Stable Diffusion 2.1 provides the backbone for Stage II. |
+| `stage2.pt` | DiffUR³’s ControlNet guides diffusion using the wet photo and *A*. |
+| `fidelity_encoder.pt` | The fidelity encoder helps preserve local details during refinement. |
+
+**What we trained.** We trained five fusion and residual variants and six one-pass students from scratch on RDRF. The repository does not include their trained weights. The [training code](fusion/train.py) saves the model with the lowest validation loss as `best.pt` and saves `last.pt` to resume training.
+
+Mask guidance and fixed fusion require no additional trained weights. For teacher-guided students, the output of fixed 10-step fusion serves as an extra training target alongside the clean photo. There is no separate teacher checkpoint.
+
+For the feature and drifting losses, we used frozen ImageNet VGG16 weights from torchvision. For evaluation, we used LPIPS with pretrained AlexNet. See [setup](SETUP.md) for offline use.
+
 ## Results on RDRF
 
 ### Reliability mask
@@ -87,9 +126,13 @@ Open `runs/demo/comparison.png` to see the wet input, Stage I, 50-step diffusion
 
 ## Reproduce the experiments
 
-The full runs use an NVIDIA GPU, both RDRF splits and four model checkpoints. Follow the setup guide to create the environment and prepare the data. [Setup guide](SETUP.md)
+For the full GPU runs, follow the [setup guide](SETUP.md) to install the environment and check out DiffUR³. Then run this command from the repository root to fetch the [two RDRF archives](https://github.com/hezw2016/RDRF-dataset#download) and the four baseline checkpoints. The [download script](scripts/prepare_assets.py) puts them under `data/` and `weights/`.
 
-The fusion experiment fits on 1,536 photos from 192 scenes and selects checkpoints on 72 photos from 24 other scenes. Both partitions come from the upstream training split. The final scoring pass uses the official test split. To include the separate one-step sampler comparison, append `--include-one-step`. [Fusion and student commands](fusion/README.md)
+```sh
+python scripts/prepare_assets.py --weights --data training testing
+```
+
+The [fusion and student run](fusion/README.md) trains each learned variant and saves its selected checkpoint at `runs/fusion/training/t<seed>/<variant>/best.pt`. To include the separate one-step sampler comparison, append `--include-one-step`.
 
 ```sh
 python -m fusion reproduce --data data --repo external/DiffUR3 --checkpoints weights --out runs/fusion
